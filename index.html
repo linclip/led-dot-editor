@@ -386,7 +386,15 @@
               <button type="button" class="btn" id="duplicateBtn">現在のパターンを次の枠へ複製</button>
               <span class="status" id="stockStatus" role="status" aria-live="polite"></span>
             </div>
-            <p class="note">枠をクリックするとそのパターンを編集できます。編集内容はその枠にそのまま保存されます。コピー先の番号を選ぶと、現在のパターンをその枠へコピーして編集対象が移ります（コピー先に既存のパターンがある場合は確認が出ます）。「再生」を付けた枠（2つ以上）を順に繰り返します。8×8と5×5の枠は別々に保持されます。</p>
+            <p class="note">枠をクリックするとそのパターンを編集できます。編集内容はその枠にそのまま保存されます。コピー先の番号を選ぶと、現在のパターンをその枠へコピーして編集対象が移ります（コピー先に既存のパターンがある場合は確認が出ます）。「再生」を付けた枠（2つ以上）を順に繰り返します。8×8と5×5の枠は別々に保持されます。編集内容はこのブラウザに自動保存されます。</p>
+            <div class="btn-row">
+              <button type="button" class="btn" id="resetBtn">初期状態に戻す</button>
+            </div>
+            <div class="confirm-row" id="resetConfirm" hidden>
+              <span class="confirm-text">8×8と5×5の全パターン、再生対象、速度、選択中の色を初期状態に戻しますか？</span>
+              <button type="button" class="btn primary" id="resetConfirmYes">初期状態に戻す</button>
+              <button type="button" class="btn" id="resetConfirmNo">やめる</button>
+            </div>
           </section>
 
           <section class="panel panel-color" aria-label="色パレット">
@@ -524,22 +532,25 @@
         /* ---------- state ---------- */
         var N = 8;              // current size: 8 or 5
         var slot = 0;           // current pattern slot (0..3)
-        var slots = {
-          8: [patternCells(8, WAIT8, { X: "#FFD228" }),
-              patternCells(8, SMILE8, { X: "#FFD228" }),
-              emptyCells(8), emptyCells(8)],
-          5: [patternCells(5, FACE5, { X: "#FFCC00" }),
-              patternCells(5, BLINK5, { X: "#FFCC00" }),
-              emptyCells(5), emptyCells(5)]
-        };
-        var include = {
-          8: [true, true, false, false],
-          5: [true, true, false, false]
-        };
+        var DEFAULT_TOOL = "#FF9500";
+        var DEFAULT_CUSTOM_COLOR = "#ff9500";
+        var DEFAULT_SPEED_MS = 500;
+        function defaultSlots(n) {
+          return n === 8
+            ? [patternCells(8, WAIT8, { X: "#FFD228" }),
+               patternCells(8, SMILE8, { X: "#FFD228" }),
+               emptyCells(8), emptyCells(8)]
+            : [patternCells(5, FACE5, { X: "#FFCC00" }),
+               patternCells(5, BLINK5, { X: "#FFCC00" }),
+               emptyCells(5), emptyCells(5)];
+        }
+        function defaultInclude() { return [true, true, false, false]; }
+        var slots = { 8: defaultSlots(8), 5: defaultSlots(5) };
+        var include = { 8: defaultInclude(), 5: defaultInclude() };
         var slotBySize = { 8: 0, 5: 0 };
         var undoStacks = { 8: [[], [], [], []], 5: [[], [], [], []] };
         var cells = slots[N][slot]; // current pattern, edits write straight into the slot
-        var tool = "#FF9500";       // hex string, or "erase"
+        var tool = DEFAULT_TOOL;    // hex string, or "erase"
 
         var board = document.getElementById("board");
         var colLabels = document.getElementById("colLabels");
@@ -576,6 +587,128 @@
         function commitCells(arr) {
           slots[N][slot] = arr;
           cells = arr;
+          saveSize(N);
+        }
+
+        /* ---------- autosave (localStorage) ---------- */
+        // 8x8 and 5x5 are stored under separate keys so editing or
+        // switching one size can never overwrite the other. Each payload
+        // carries a version number for future format changes. If storage
+        // is unavailable (exception), the editor keeps working unsaved.
+        var SAVE_VERSION = 1;
+        var SAVE_KEYS = {
+          8: "led-dot-editor:8x8",
+          5: "led-dot-editor:5x5",
+          ui: "led-dot-editor:ui"
+        };
+        var saveEnabled = false; // on after init, so loading never overwrites saved data
+        var saveBlocked = { 8: false, 5: false, ui: false }; // newer-format data: leave untouched
+        var saveTimer = null;
+
+        function storageGet(key) {
+          try { return window.localStorage.getItem(key); }
+          catch (err) { return null; }
+        }
+        function storageSet(key, value) {
+          try { window.localStorage.setItem(key, value); }
+          catch (err) { /* storage unavailable: keep running without saving */ }
+        }
+        function saveSize(n) {
+          if (!saveEnabled || saveBlocked[n]) return;
+          storageSet(SAVE_KEYS[n], JSON.stringify({
+            version: SAVE_VERSION,
+            slots: slots[n],
+            include: include[n],
+            slot: slotBySize[n]
+          }));
+        }
+        function saveUI() {
+          if (!saveEnabled || saveBlocked.ui) return;
+          storageSet(SAVE_KEYS.ui, JSON.stringify({
+            version: SAVE_VERSION,
+            size: N,
+            tool: tool,
+            customColor: customColor.value,
+            speed: speedMs
+          }));
+        }
+        function saveAll() { saveSize(8); saveSize(5); saveUI(); }
+        function scheduleSaveSize(n) {
+          if (saveTimer !== null) clearTimeout(saveTimer);
+          saveTimer = setTimeout(function () { saveTimer = null; saveSize(n); }, 200);
+        }
+        function flushSaveSize() {
+          if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
+          saveSize(N);
+        }
+
+        function validCells(arr, n) {
+          if (!Array.isArray(arr) || arr.length !== n * n) return null;
+          var out = new Array(n * n);
+          for (var i = 0; i < arr.length; i++) {
+            var v = arr[i];
+            if (v === null) out[i] = null;
+            else if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) out[i] = v.toUpperCase();
+            else return null;
+          }
+          return out;
+        }
+        function readSaved(key) {
+          var raw = storageGet(key);
+          if (!raw) return null;
+          try {
+            var data = JSON.parse(raw);
+            return data && typeof data === "object" ? data : null;
+          } catch (err) { return null; }
+        }
+        function loadSavedSize(n) {
+          var data = readSaved(SAVE_KEYS[n]);
+          if (!data) return;
+          if (typeof data.version === "number" && data.version > SAVE_VERSION) {
+            saveBlocked[n] = true; // written by a newer version: do not overwrite
+            return;
+          }
+          if (Array.isArray(data.slots)) {
+            for (var s = 0; s < SLOT_COUNT; s++) {
+              var savedCells = validCells(data.slots[s], n);
+              if (savedCells) slots[n][s] = savedCells;
+            }
+          }
+          if (Array.isArray(data.include)) {
+            for (var s2 = 0; s2 < SLOT_COUNT; s2++) {
+              if (typeof data.include[s2] === "boolean") include[n][s2] = data.include[s2];
+            }
+          }
+          if (Number.isInteger(data.slot) && data.slot >= 0 && data.slot < SLOT_COUNT) {
+            slotBySize[n] = data.slot;
+          }
+        }
+        function loadSavedUI() {
+          var data = readSaved(SAVE_KEYS.ui);
+          if (!data) return;
+          if (typeof data.version === "number" && data.version > SAVE_VERSION) {
+            saveBlocked.ui = true;
+            return;
+          }
+          if (data.size === 8 || data.size === 5) N = data.size;
+          if (data.tool === "erase" ||
+              (typeof data.tool === "string" && /^#[0-9a-fA-F]{6}$/.test(data.tool))) {
+            tool = data.tool === "erase" ? "erase" : data.tool.toUpperCase();
+          }
+          if (typeof data.customColor === "string" &&
+              /^#[0-9a-fA-F]{6}$/.test(data.customColor)) {
+            customColor.value = data.customColor.toLowerCase();
+          }
+          if (typeof data.speed === "number" && isFinite(data.speed)) {
+            speedMs = Math.min(1500, Math.max(100, Math.round(data.speed / 50) * 50));
+          }
+        }
+        function loadSaved() {
+          loadSavedSize(8);
+          loadSavedSize(5);
+          loadSavedUI();
+          slot = slotBySize[N];
+          cells = slots[N][slot];
         }
 
         /* ---------- board ---------- */
@@ -679,6 +812,7 @@
                 include[N][s] = !include[N][s];
                 renderSlots();
                 if (playing && includedSlots().length < 2) stopAnim();
+                saveSize(N);
               });
               foot.appendChild(num);
               foot.appendChild(chip);
@@ -734,6 +868,7 @@
           updateUndoBtn();
           renderAll();
           renderSlots();
+          saveSize(N);
         }
 
         /* ---------- copy pattern to any slot ---------- */
@@ -832,6 +967,7 @@
         speedRange.addEventListener("input", function () {
           speedMs = Number(speedRange.value);
           speedVal.textContent = speedMs + "ms/コマ";
+          saveUI();
         });
 
         /* ---------- render all ---------- */
@@ -863,16 +999,19 @@
         /* ---------- size switch ---------- */
         var size8Btn = document.getElementById("size8Btn");
         var size5Btn = document.getElementById("size5Btn");
+        function syncSizeButtons() {
+          size8Btn.setAttribute("aria-pressed", N === 8 ? "true" : "false");
+          size5Btn.setAttribute("aria-pressed", N === 5 ? "true" : "false");
+          document.getElementById("opt2d").textContent = N + "×" + N + "（2次元）";
+          document.getElementById("opt1d").textContent = (N * N) + "個（1次元）";
+        }
         function setSize(n) {
           if (n === N) return;
           stopAnim();
           N = n;
           slot = slotBySize[N];
           cells = slots[N][slot];
-          size8Btn.setAttribute("aria-pressed", N === 8 ? "true" : "false");
-          size5Btn.setAttribute("aria-pressed", N === 5 ? "true" : "false");
-          document.getElementById("opt2d").textContent = N + "×" + N + "（2次元）";
-          document.getElementById("opt1d").textContent = (N * N) + "個（1次元）";
+          syncSizeButtons();
           hideCopyConfirm();
           stockStatus.textContent = "";
           buildBoard();
@@ -881,6 +1020,7 @@
           updateUndoBtn();
           renderAll();
           renderSlots();
+          saveUI();
         }
         size8Btn.addEventListener("click", function () { setSize(8); });
         size5Btn.addEventListener("click", function () { setSize(5); });
@@ -896,6 +1036,7 @@
             thumbDots[slot][i].style.background = drawValue || "";
             if (!playing) previewDots[i].style.background = drawValue || "";
             updateCode();
+            scheduleSaveSize(N);
           }
         }
         function beginStroke(i, erase) {
@@ -915,6 +1056,8 @@
           if (!strokeChanged) {
             undoStacks[N][slot].pop();
             updateUndoBtn();
+          } else {
+            flushSaveSize();
           }
         }
         function cellIndexFromEvent(e) {
@@ -988,6 +1131,7 @@
             currentDot.style.background = value;
             currentHex.textContent = value;
           }
+          saveUI();
         }
         customColor.addEventListener("input", function () {
           selectTool(normHex(customColor.value));
@@ -1148,7 +1292,53 @@
           a.remove();
         });
 
+        /* ---------- reset to initial state ---------- */
+        var resetConfirm = document.getElementById("resetConfirm");
+        document.getElementById("resetBtn").addEventListener("click", function () {
+          resetConfirm.hidden = false;
+          document.getElementById("resetConfirmYes").focus();
+        });
+        document.getElementById("resetConfirmNo").addEventListener("click", function () {
+          resetConfirm.hidden = true;
+        });
+        document.getElementById("resetConfirmYes").addEventListener("click", function () {
+          resetConfirm.hidden = true;
+          stopAnim();
+          hideCopyConfirm();
+          slots = { 8: defaultSlots(8), 5: defaultSlots(5) };
+          include = { 8: defaultInclude(), 5: defaultInclude() };
+          slotBySize = { 8: 0, 5: 0 };
+          undoStacks = { 8: [[], [], [], []], 5: [[], [], [], []] };
+          N = 8;
+          slot = 0;
+          cells = slots[N][slot];
+          tool = DEFAULT_TOOL;
+          customColor.value = DEFAULT_CUSTOM_COLOR;
+          speedMs = DEFAULT_SPEED_MS;
+          speedRange.value = speedMs;
+          speedVal.textContent = speedMs + "ms/コマ";
+          saveBlocked = { 8: false, 5: false, ui: false };
+          syncSizeButtons();
+          buildBoard();
+          buildPreview();
+          buildSlots();
+          selectTool(tool);
+          updateUndoBtn();
+          renderAll();
+          renderSlots();
+          saveAll();
+          stockStatus.textContent = "初期状態に戻しました";
+          stockStatus.className = "status ok";
+        });
+
         /* ---------- init ---------- */
+        loadSaved();
+        syncSizeButtons();
+        speedRange.value = speedMs;
+        speedVal.textContent = speedMs + "ms/コマ";
+        if (tool !== "erase" && PALETTE.indexOf(tool) === -1) {
+          customColor.value = tool.toLowerCase();
+        }
         buildBoard();
         buildPreview();
         buildSlots();
@@ -1156,6 +1346,7 @@
         updateUndoBtn();
         renderAll();
         renderSlots();
+        saveEnabled = true;
       })();
     </script>
   </body>
