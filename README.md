@@ -4,6 +4,8 @@ A small web editor for 8x8 and 5x5 LED dot matrices, such as M5Stack Chain RGB, 
 
 Try it here: https://linclip.github.io/led-dot-editor/
 
+![LED Dot Editor](led-dot-editor.png)
+
 ## Features
 
 - Click a dot to light it, click again with the same color to turn it off
