@@ -458,24 +458,24 @@
           "#FFE0BD", "#F1C27D", "#E0AC69", "#8D5524"
         ];
 
-        var FACE8 = [
+        var WAIT8 = [
           "........",
-          ".XX..XX.",
-          ".XX..XX.",
           "........",
-          "X......X",
-          ".X....X.",
+          "........",
+          "..X..X..",
+          "........",
           "..XXXX..",
+          "........",
           "........"
         ];
-        var BLINK8 = [
+        var SMILE8 = [
           "........",
           "........",
-          ".XX..XX.",
+          "..X..X..",
           "........",
-          "X......X",
-          ".X....X.",
-          "..XXXX..",
+          "........",
+          "..X..X..",
+          "...XX...",
           "........"
         ];
         var HEART8 = [
@@ -525,8 +525,8 @@
         var N = 8;              // current size: 8 or 5
         var slot = 0;           // current pattern slot (0..3)
         var slots = {
-          8: [patternCells(8, FACE8, { X: "#FFCC00" }),
-              patternCells(8, BLINK8, { X: "#FFCC00" }),
+          8: [patternCells(8, WAIT8, { X: "#FFD228" }),
+              patternCells(8, SMILE8, { X: "#FFD228" }),
               emptyCells(8), emptyCells(8)],
           5: [patternCells(5, FACE5, { X: "#FFCC00" }),
               patternCells(5, BLINK5, { X: "#FFCC00" }),
@@ -1023,7 +1023,8 @@
           renderAll();
         }
         document.getElementById("sampleFaceBtn").addEventListener("click", function () {
-          loadPattern(N === 8 ? FACE8 : FACE5, { X: "#FFCC00" });
+          if (N === 8) loadPattern(SMILE8, { X: "#FFD228" });
+          else loadPattern(FACE5, { X: "#FFCC00" });
         });
         document.getElementById("sampleHeartBtn").addEventListener("click", function () {
           loadPattern(N === 8 ? HEART8 : HEART5, { X: "#FF2D55", W: "#FF8FA8" });
