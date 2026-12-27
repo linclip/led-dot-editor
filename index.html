@@ -1,0 +1,1161 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>ドットエディタ（8×8／5×5）</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <style>
+      button, select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ececea;
+        --panel: #f7f7f5;
+        --ink: #1c1c1e;
+        --muted: #6b6b70;
+        --line: #d8d8d4;
+        --btn: #ffffff;
+        --btn-hover: #efefec;
+        --primary-bg: #1c1c1e;
+        --primary-ink: #ffffff;
+        --board: #17181a;
+        --board-edge: #2c2e31;
+        --socket: #26282b;
+        --code-bg: #1c1d1f;
+        --code-ink: #e8e8e4;
+        --ring: #1c1c1e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #101012;
+          --panel: #1a1b1d;
+          --ink: #f2f2ef;
+          --muted: #a3a3a8;
+          --line: #303033;
+          --btn: #242527;
+          --btn-hover: #2e2f32;
+          --primary-bg: #f2f2ef;
+          --primary-ink: #141415;
+          --board: #131416;
+          --board-edge: #2a2c2f;
+          --socket: #232528;
+          --code-bg: #0c0d0e;
+          --code-ink: #e8e8e4;
+          --ring: #f2f2ef;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { max-width: 1040px; margin: 0 auto; padding: 12px 16px 28px; }
+      .hint { margin: 0 2px 10px; color: var(--muted); font-size: 0.86rem; line-height: 1.5; }
+      .hint strong { color: var(--ink); }
+
+      .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+      /* Split-view / low-resolution widths: keep board and side panels
+         side by side instead of stacking, so everything stays in view. */
+      @media (max-width: 860px) and (min-width: 621px) {
+        .layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+        .wrap { padding: 10px 12px 24px; }
+      }
+      @media (max-width: 620px) {
+        .layout { grid-template-columns: minmax(0, 1fr); }
+        .wrap { padding: 10px 12px 28px; }
+        .panel-color { order: -1; }
+      }
+
+      /* ---------- board ---------- */
+      /* Board size follows the viewport height (frame incl. padding stays
+         under ~60% of it) so preview, patterns and palette share the screen
+         on low-resolution displays. Same rule for 8x8 and 5x5. */
+      .board-panel { min-width: 0; --board-size: min(520px, 54dvh); }
+      .size-switch, .board-frame, .tools {
+        width: min(100%, calc(var(--board-size) + 36px));
+        margin-inline: auto;
+      }
+      .size-switch { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+      .size-switch .btn { flex: 1; min-width: 130px; }
+      .board-frame {
+        background: var(--board);
+        border: 1px solid var(--board-edge);
+        border-radius: 20px;
+        padding: clamp(10px, 2vw, 18px);
+      }
+      .board-with-labels {
+        display: grid;
+        grid-template-columns: 1.1em minmax(0, 1fr);
+        grid-template-rows: 1.1em minmax(0, 1fr);
+        gap: 4px 6px;
+        width: min(100%, var(--board-size));
+        margin: 0 auto;
+      }
+      .col-labels, .row-labels {
+        display: grid;
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.68rem;
+        color: #6f7278;
+        user-select: none;
+      }
+      .col-labels { grid-column: 2; text-align: center; align-items: end; }
+      .row-labels { grid-row: 2; align-items: center; text-align: center; }
+      .board {
+        grid-column: 2; grid-row: 2;
+        display: grid;
+        gap: clamp(5px, 1.4vw, 10px);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .cell {
+        appearance: none;
+        border: none;
+        padding: 0;
+        margin: 0;
+        min-height: 0;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        cursor: pointer;
+        background: var(--socket);
+      }
+      .cell:hover { outline: 2px solid rgba(255,255,255,.35); outline-offset: 2px; }
+      .cell:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+      .tools { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+      .tools .spacer { flex: 1; }
+      .tool-label { align-self: center; color: var(--muted); font-size: .85rem; margin-right: 2px; }
+
+      button.btn {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--btn);
+        color: var(--ink);
+        border-radius: 999px;
+        padding: 6px 13px;
+        font: inherit;
+        font-size: .88rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.btn:hover { background: var(--btn-hover); }
+      button.btn:active { transform: translateY(1px); }
+      button.btn:disabled { opacity: .38; cursor: default; transform: none; }
+      button.btn.primary,
+      button.btn[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
+      button.btn.primary:hover,
+      button.btn[aria-pressed="true"]:hover { opacity: .88; background: var(--primary-bg); }
+      button.btn:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+        outline: 2px solid var(--ring); outline-offset: 2px;
+      }
+
+      /* ---------- side panels ---------- */
+      .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 13px 15px 14px;
+      }
+      .panel h2 { margin: 0 0 9px; font-size: .95rem; font-weight: 800; letter-spacing: .02em; }
+      .panel .note { margin: 8px 0 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+
+      /* ---------- preview & pattern stock ---------- */
+      .preview-frame {
+        width: 112px;
+        margin: 0 auto;
+        background: var(--board);
+        border: 1px solid var(--board-edge);
+        border-radius: 14px;
+        padding: 11px;
+      }
+      .preview-grid { display: grid; gap: 3px; }
+      .preview-grid span { aspect-ratio: 1; border-radius: 50%; background: var(--socket); }
+      .caption { text-align: center; color: var(--muted); font-size: .78rem; margin: 7px 0 0; line-height: 1.45; }
+      .anim-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+      .speed-field { display: flex; align-items: center; gap: 8px; font-size: .85rem; font-weight: 700; flex: 1; min-width: 190px; }
+      .speed-field input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--ink); }
+      .speed-val { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .8rem; color: var(--muted); white-space: nowrap; }
+
+      .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 11px; }
+      .slot {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 6px;
+        background: var(--btn);
+      }
+      .slot.selected { outline: 2px solid var(--ring); outline-offset: 1px; }
+      .slot.playing { border-color: #34c759; }
+      .slot.playing .slot-num { color: #2f9e44; }
+      .slot-thumb {
+        display: grid;
+        gap: 2px;
+        width: 100%;
+        aspect-ratio: 1;
+        background: var(--board);
+        border: none;
+        border-radius: 8px;
+        padding: 7px;
+        cursor: pointer;
+        min-height: 0;
+      }
+      .slot-thumb span { border-radius: 50%; background: var(--socket); }
+      .slot-thumb:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      .slot-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 7px; gap: 4px; }
+      .slot-num { font-weight: 800; font-size: .85rem; color: var(--muted); }
+      .slot.selected .slot-num { color: var(--ink); }
+      .chip {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 2px 7px;
+        font: inherit;
+        font-size: .75rem;
+        white-space: nowrap;
+        font-weight: 700;
+        cursor: pointer;
+        min-height: 1.9rem;
+      }
+      .chip[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
+      .chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      .copy-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
+      .copy-label { font-size: .86rem; font-weight: 700; flex: 1 1 100%; }
+      .copy-row .copy-dest { flex: 1; min-width: 44px; padding: 6px 0; }
+      .confirm-row {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        margin-top: 10px; padding: 10px 12px;
+        background: var(--btn); border: 1px solid var(--line); border-radius: 12px;
+        font-size: .88rem; line-height: 1.5;
+      }
+      .confirm-row[hidden] { display: none; }
+      .confirm-row .confirm-text { flex: 1 1 100%; }
+
+      /* ---------- palette ---------- */
+      .palette { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+      @media (max-width: 420px) { .palette { grid-template-columns: repeat(6, 1fr); } }
+      .swatch {
+        appearance: none;
+        border: 1px solid var(--line);
+        padding: 0;
+        min-height: 0;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        cursor: pointer;
+      }
+      .swatch.selected { outline: 2.5px solid var(--ring); outline-offset: 2.5px; }
+      .swatch:focus-visible { outline: 2.5px solid var(--ring); outline-offset: 2.5px; }
+      .swatch.erase {
+        background:
+          linear-gradient(to top right, transparent calc(50% - 1.5px), #e5484d calc(50% - 1.5px), #e5484d calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+          var(--socket);
+      }
+      .custom-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+      .custom-row label { font-size: .9rem; font-weight: 700; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+      input[type="color"] {
+        appearance: none; -webkit-appearance: none;
+        width: 44px; height: 44px; min-height: 44px;
+        border: 1px solid var(--line); border-radius: 50%;
+        padding: 0; background: none; cursor: pointer; overflow: hidden;
+      }
+      input[type="color"]::-webkit-color-swatch-wrapper { padding: 3px; }
+      input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
+      input[type="color"]::-moz-color-swatch { border: none; border-radius: 50%; }
+      .current { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); font-size: .85rem; }
+      .current .dot {
+        width: 20px; height: 20px; border-radius: 50%; flex: none;
+        background: var(--socket);
+        border: 1px solid var(--line);
+      }
+      .current .hex { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .88rem; color: var(--ink); }
+
+      .field-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+      .field { display: flex; align-items: center; gap: 7px; font-size: .88rem; font-weight: 700; }
+      .field input[type="text"], .field select {
+        font: inherit; font-size: .9rem;
+        color: var(--ink); background: var(--btn);
+        border: 1px solid var(--line); border-radius: 10px;
+        padding: 6px 10px;
+      }
+      .field input[type="text"] { width: 8.5em; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+      textarea.code {
+        width: 100%;
+        min-height: 168px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--code-bg);
+        color: var(--code-ink);
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: .78rem;
+        line-height: 1.55;
+        padding: 12px 14px;
+        white-space: pre;
+        overflow-x: auto;
+      }
+      .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 9px; align-items: center; }
+
+      /* Short viewports (low-resolution PCs): tighten further so the board,
+         preview, pattern slots and palette fit with little or no scrolling. */
+      @media (max-height: 780px) {
+        .wrap { padding-top: 8px; }
+        .hint { margin-bottom: 8px; font-size: .83rem; }
+        .panel { padding: 11px 13px 12px; }
+        .preview-frame { width: 98px; padding: 9px; }
+        .caption { margin-top: 5px; }
+        .anim-row, .slots, .copy-row { margin-top: 8px; }
+        .slot-foot { margin-top: 5px; }
+        input[type="color"] { width: 38px; height: 38px; min-height: 38px; }
+        textarea.code { min-height: 140px; }
+      }
+      .status { color: var(--muted); font-size: .85rem; min-height: 1.2em; }
+      .status.ok { color: #2f9e44; font-weight: 700; }
+      .status.err { color: #e5484d; font-weight: 700; }
+      @media (prefers-color-scheme: dark) { .status.ok { color: #51cf66; } }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <p class="hint"><strong>クリックで点灯、同じ色をもう一度クリックで消灯。</strong>ドラッグでなぞって描けます。右クリックは消しゴムです。パターンは4枠にストックでき、「再生」を付けた枠を小さいプレビューで繰り返し表示できます。</p>
+
+      <div class="layout">
+        <section class="board-panel" aria-label="描画パネル">
+          <div class="size-switch" role="group" aria-label="サイズ切替">
+            <button type="button" class="btn" id="size8Btn" aria-pressed="true">8×8　Chain RGB</button>
+            <button type="button" class="btn" id="size5Btn" aria-pressed="false">5×5　Atom Matrix</button>
+          </div>
+          <div class="board-frame">
+            <div class="board-with-labels">
+              <div class="col-labels" id="colLabels" aria-hidden="true"></div>
+              <div class="row-labels" id="rowLabels" aria-hidden="true"></div>
+              <div class="board" id="board" role="grid" aria-label="8×8 LEDドット"></div>
+            </div>
+          </div>
+          <div class="tools">
+            <button type="button" class="btn" id="undoBtn" disabled>戻す</button>
+            <button type="button" class="btn" id="clearBtn">全消灯</button>
+            <button type="button" class="btn" id="flipBtn">左右反転</button>
+            <button type="button" class="btn" id="rotateBtn">90°回転</button>
+            <span class="spacer"></span>
+            <span class="tool-label">サンプル</span>
+            <button type="button" class="btn" id="sampleFaceBtn">笑顔</button>
+            <button type="button" class="btn" id="sampleHeartBtn">ハート</button>
+          </div>
+        </section>
+
+        <div class="side">
+          <section class="panel" aria-label="実物イメージとパターン">
+            <h2>実物イメージとパターン</h2>
+            <div class="preview-frame">
+              <div class="preview-grid" id="previewGrid" aria-hidden="true"></div>
+            </div>
+            <p class="caption" id="previewCaption"></p>
+            <div class="anim-row">
+              <button type="button" class="btn primary" id="playBtn">再生</button>
+              <label class="speed-field">速度
+                <input type="range" id="speedRange" min="100" max="1500" step="50" value="500" aria-label="アニメーション速度（1コマのミリ秒）" />
+                <span class="speed-val" id="speedVal">500ms/コマ</span>
+              </label>
+            </div>
+            <div class="slots" id="slots"></div>
+            <div class="copy-row" role="group" aria-label="現在のパターンのコピー先">
+              <span class="copy-label">現在のパターンをコピー</span>
+              <button type="button" class="btn copy-dest" data-dest="0">1へ</button>
+              <button type="button" class="btn copy-dest" data-dest="1">2へ</button>
+              <button type="button" class="btn copy-dest" data-dest="2">3へ</button>
+              <button type="button" class="btn copy-dest" data-dest="3">4へ</button>
+            </div>
+            <div class="confirm-row" id="copyConfirm" hidden>
+              <span class="confirm-text" id="copyConfirmText"></span>
+              <button type="button" class="btn primary" id="copyConfirmYes">上書きする</button>
+              <button type="button" class="btn" id="copyConfirmNo">やめる</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn" id="duplicateBtn">現在のパターンを次の枠へ複製</button>
+              <span class="status" id="stockStatus" role="status" aria-live="polite"></span>
+            </div>
+            <p class="note">枠をクリックするとそのパターンを編集できます。編集内容はその枠にそのまま保存されます。コピー先の番号を選ぶと、現在のパターンをその枠へコピーして編集対象が移ります（コピー先に既存のパターンがある場合は確認が出ます）。「再生」を付けた枠（2つ以上）を順に繰り返します。8×8と5×5の枠は別々に保持されます。</p>
+          </section>
+
+          <section class="panel panel-color" aria-label="色パレット">
+            <h2>色</h2>
+            <div class="palette" id="palette"></div>
+            <div class="custom-row">
+              <label for="customColor">カスタム色
+                <input type="color" id="customColor" value="#ff9500" aria-label="カスタム色を選ぶ" />
+              </label>
+              <div class="current">
+                <span>選択中</span>
+                <span class="dot" id="currentDot"></span>
+                <span class="hex" id="currentHex">#FF9500</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="C言語の配列出力">
+            <h2>C言語の配列</h2>
+            <div class="field-row">
+              <label class="field">配列名
+                <input type="text" id="arrayName" value="icon" spellcheck="false" autocomplete="off" />
+              </label>
+              <label class="field">形式
+                <select id="arrayFormat">
+                  <option value="2d" id="opt2d" selected>8×8（2次元）</option>
+                  <option value="1d" id="opt1d">64個（1次元）</option>
+                </select>
+              </label>
+            </div>
+            <textarea class="code" id="codeOut" spellcheck="false" aria-label="C言語の配列"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn primary" id="copyBtn">コピー</button>
+              <button type="button" class="btn" id="importBtn">配列から読み込む</button>
+              <span class="status" id="codeStatus" role="status" aria-live="polite"></span>
+            </div>
+            <p class="note">現在編集中のパターンの配列です。値は <span style="font-family:'IBM Plex Mono',monospace">0xRRGGBB</span>、消灯は <span style="font-family:'IBM Plex Mono',monospace">-1</span> です。上の欄に既存の配列を貼り付けて「配列から読み込む」を押すと、その絵を編集できます。</p>
+          </section>
+
+          <section class="panel" aria-label="PNG保存">
+            <h2>PNG保存</h2>
+            <div class="field-row">
+              <label class="field">背景
+                <select id="pngBg">
+                  <option value="black" selected>黒（LED風）</option>
+                  <option value="white">白</option>
+                  <option value="transparent">透明</option>
+                </select>
+              </label>
+            </div>
+            <div class="btn-row" style="margin-top:2px">
+              <button type="button" class="btn primary" id="pngBtn">PNGを保存</button>
+              <span class="status">現在編集中のパターン・512×512 px</span>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var SLOT_COUNT = 4;
+        var PALETTE = [
+          "#FF3B30", "#FF9500", "#FFCC00", "#34C759",
+          "#00C7BE", "#32ADE6", "#007AFF", "#5856D6",
+          "#AF52DE", "#FF2D55", "#FFFFFF", "#C7C7CC",
+          "#FFE0BD", "#F1C27D", "#E0AC69", "#8D5524"
+        ];
+
+        var FACE8 = [
+          "........",
+          ".XX..XX.",
+          ".XX..XX.",
+          "........",
+          "X......X",
+          ".X....X.",
+          "..XXXX..",
+          "........"
+        ];
+        var BLINK8 = [
+          "........",
+          "........",
+          ".XX..XX.",
+          "........",
+          "X......X",
+          ".X....X.",
+          "..XXXX..",
+          "........"
+        ];
+        var HEART8 = [
+          "........",
+          ".XX..XX.",
+          "XWXXXXXX",
+          "XXXXXXXX",
+          ".XXXXXX.",
+          "..XXXX..",
+          "...XX...",
+          "........"
+        ];
+        var FACE5 = [
+          ".....",
+          ".X.X.",
+          ".....",
+          "X...X",
+          ".XXX."
+        ];
+        var BLINK5 = [
+          ".....",
+          ".....",
+          ".X.X.",
+          "X...X",
+          ".XXX."
+        ];
+        var HEART5 = [
+          ".X.X.",
+          "XWXXX",
+          "XXXXX",
+          ".XXX.",
+          "..X.."
+        ];
+
+        function patternCells(n, rows, colors) {
+          var a = new Array(n * n).fill(null);
+          rows.forEach(function (row, r) {
+            row.split("").forEach(function (ch, c) {
+              if (colors[ch]) a[r * n + c] = colors[ch];
+            });
+          });
+          return a;
+        }
+        function emptyCells(n) { return new Array(n * n).fill(null); }
+
+        /* ---------- state ---------- */
+        var N = 8;              // current size: 8 or 5
+        var slot = 0;           // current pattern slot (0..3)
+        var slots = {
+          8: [patternCells(8, FACE8, { X: "#FFCC00" }),
+              patternCells(8, BLINK8, { X: "#FFCC00" }),
+              emptyCells(8), emptyCells(8)],
+          5: [patternCells(5, FACE5, { X: "#FFCC00" }),
+              patternCells(5, BLINK5, { X: "#FFCC00" }),
+              emptyCells(5), emptyCells(5)]
+        };
+        var include = {
+          8: [true, true, false, false],
+          5: [true, true, false, false]
+        };
+        var slotBySize = { 8: 0, 5: 0 };
+        var undoStacks = { 8: [[], [], [], []], 5: [[], [], [], []] };
+        var cells = slots[N][slot]; // current pattern, edits write straight into the slot
+        var tool = "#FF9500";       // hex string, or "erase"
+
+        var board = document.getElementById("board");
+        var colLabels = document.getElementById("colLabels");
+        var rowLabels = document.getElementById("rowLabels");
+        var previewGrid = document.getElementById("previewGrid");
+        var previewCaption = document.getElementById("previewCaption");
+        var slotsEl = document.getElementById("slots");
+        var playBtn = document.getElementById("playBtn");
+        var speedRange = document.getElementById("speedRange");
+        var speedVal = document.getElementById("speedVal");
+        var stockStatus = document.getElementById("stockStatus");
+        var copyDestBtns = document.querySelectorAll(".copy-dest");
+        var copyConfirm = document.getElementById("copyConfirm");
+        var copyConfirmText = document.getElementById("copyConfirmText");
+        var copyConfirmYes = document.getElementById("copyConfirmYes");
+        var paletteEl = document.getElementById("palette");
+        var customColor = document.getElementById("customColor");
+        var currentDot = document.getElementById("currentDot");
+        var currentHex = document.getElementById("currentHex");
+        var codeOut = document.getElementById("codeOut");
+        var codeStatus = document.getElementById("codeStatus");
+        var arrayName = document.getElementById("arrayName");
+        var arrayFormat = document.getElementById("arrayFormat");
+        var undoBtn = document.getElementById("undoBtn");
+
+        function normHex(v) {
+          v = String(v).trim().toUpperCase();
+          if (v[0] !== "#") v = "#" + v;
+          return v;
+        }
+        function deviceName() {
+          return N === 8 ? "Chain RGB／Unit Puzzle（8×8）" : "Atom Matrix（5×5）";
+        }
+        function commitCells(arr) {
+          slots[N][slot] = arr;
+          cells = arr;
+        }
+
+        /* ---------- board ---------- */
+        var cellEls = [];
+        function buildBoard() {
+          board.innerHTML = "";
+          board.style.gridTemplateColumns = "repeat(" + N + ", 1fr)";
+          board.setAttribute("aria-label", N + "×" + N + " LEDドット");
+          colLabels.innerHTML = "";
+          rowLabels.innerHTML = "";
+          colLabels.style.gridTemplateColumns = "repeat(" + N + ", 1fr)";
+          rowLabels.style.gridTemplateRows = "repeat(" + N + ", 1fr)";
+          for (var k = 0; k < N; k++) {
+            var cs = document.createElement("span");
+            cs.textContent = k;
+            colLabels.appendChild(cs);
+            var rs = document.createElement("span");
+            rs.textContent = k;
+            rowLabels.appendChild(rs);
+          }
+          cellEls = [];
+          for (var i = 0; i < N * N; i++) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "cell";
+            b.dataset.index = i;
+            b.setAttribute("role", "gridcell");
+            board.appendChild(b);
+            cellEls.push(b);
+          }
+        }
+        function renderCell(i) {
+          var el = cellEls[i], v = cells[i];
+          var row = Math.floor(i / N), col = i % N;
+          el.style.background = v || "";
+          el.setAttribute("aria-label",
+            "行" + row + " 列" + col + (v ? " " + v + " 点灯中" : " 消灯"));
+        }
+
+        /* ---------- preview ---------- */
+        var previewDots = [];
+        function buildPreview() {
+          previewGrid.innerHTML = "";
+          previewGrid.style.gridTemplateColumns = "repeat(" + N + ", 1fr)";
+          previewGrid.style.gap = N === 8 ? "3px" : "4px";
+          previewDots = [];
+          for (var i = 0; i < N * N; i++) {
+            var d = document.createElement("span");
+            previewGrid.appendChild(d);
+            previewDots.push(d);
+          }
+        }
+        function renderPreview(data) {
+          for (var i = 0; i < N * N; i++) {
+            previewDots[i].style.background = data[i] || "";
+          }
+        }
+        function renderPreviewCurrent() {
+          if (playing) return;
+          renderPreview(cells);
+          previewCaption.textContent =
+            deviceName() + "・パターン" + (slot + 1) + "（編集中）";
+        }
+
+        /* ---------- pattern stock ---------- */
+        var slotEls = [], thumbDots = [], chipEls = [];
+        function buildSlots() {
+          slotsEl.innerHTML = "";
+          slotEls = []; thumbDots = []; chipEls = [];
+          for (var s = 0; s < SLOT_COUNT; s++) {
+            (function (s) {
+              var card = document.createElement("div");
+              card.className = "slot";
+
+              var thumb = document.createElement("button");
+              thumb.type = "button";
+              thumb.className = "slot-thumb";
+              thumb.style.gridTemplateColumns = "repeat(" + N + ", 1fr)";
+              thumb.setAttribute("aria-label", "パターン" + (s + 1) + "を編集");
+              thumb.title = "パターン" + (s + 1) + "を編集";
+              var dots = [];
+              for (var i = 0; i < N * N; i++) {
+                var d = document.createElement("span");
+                thumb.appendChild(d);
+                dots.push(d);
+              }
+              thumb.addEventListener("click", function () { selectSlot(s); });
+
+              var foot = document.createElement("div");
+              foot.className = "slot-foot";
+              var num = document.createElement("span");
+              num.className = "slot-num";
+              num.textContent = s + 1;
+              var chip = document.createElement("button");
+              chip.type = "button";
+              chip.className = "chip";
+              chip.textContent = "再生";
+              chip.title = "アニメーションに含める";
+              chip.setAttribute("aria-label", "パターン" + (s + 1) + "をアニメーションに含める");
+              chip.addEventListener("click", function () {
+                include[N][s] = !include[N][s];
+                renderSlots();
+                if (playing && includedSlots().length < 2) stopAnim();
+              });
+              foot.appendChild(num);
+              foot.appendChild(chip);
+
+              card.appendChild(thumb);
+              card.appendChild(foot);
+              slotsEl.appendChild(card);
+              slotEls.push(card);
+              thumbDots.push(dots);
+              chipEls.push(chip);
+            })(s);
+          }
+        }
+        function renderThumb(s) {
+          var data = slots[N][s], dots = thumbDots[s];
+          for (var i = 0; i < N * N; i++) {
+            dots[i].style.background = data[i] || "";
+          }
+        }
+        function includedSlots() {
+          var list = [];
+          for (var s = 0; s < SLOT_COUNT; s++) {
+            if (include[N][s]) list.push(s);
+          }
+          return list;
+        }
+        function renderSlots() {
+          for (var s = 0; s < SLOT_COUNT; s++) {
+            slotEls[s].classList.toggle("selected", s === slot);
+            chipEls[s].setAttribute("aria-pressed", include[N][s] ? "true" : "false");
+            renderThumb(s);
+          }
+          playBtn.disabled = !playing && includedSlots().length < 2;
+          renderCopyButtons();
+        }
+        function renderCopyButtons() {
+          copyDestBtns.forEach(function (b) {
+            var dest = Number(b.dataset.dest);
+            b.disabled = dest === slot;
+            b.title = dest === slot
+              ? "編集中のパターンです"
+              : "現在のパターンをパターン" + (dest + 1) + "へコピー";
+            b.setAttribute("aria-label", b.title);
+          });
+        }
+        function selectSlot(s) {
+          stopAnim();
+          hideCopyConfirm();
+          slot = s;
+          slotBySize[N] = s;
+          cells = slots[N][slot];
+          stockStatus.textContent = "";
+          updateUndoBtn();
+          renderAll();
+          renderSlots();
+        }
+
+        /* ---------- copy pattern to any slot ---------- */
+        var pendingCopyDest = null;
+        function hideCopyConfirm() {
+          pendingCopyDest = null;
+          copyConfirm.hidden = true;
+        }
+        function isEmptyPattern(arr) {
+          return arr.every(function (v) { return v === null; });
+        }
+        function samePattern(a, b) {
+          return a.every(function (v, i) { return v === b[i]; });
+        }
+        function doCopy(dest) {
+          var from = slot;
+          var stack = undoStacks[N][dest];
+          stack.push(slots[N][dest].slice());
+          if (stack.length > 60) stack.shift();
+          slots[N][dest] = cells.slice();
+          selectSlot(dest);
+          stockStatus.textContent =
+            "パターン" + (from + 1) + "をパターン" + (dest + 1) + "へコピーしました";
+          stockStatus.className = "status ok";
+        }
+        function requestCopy(dest) {
+          if (dest === slot) return;
+          hideCopyConfirm();
+          if (samePattern(cells, slots[N][dest])) {
+            stockStatus.textContent = "パターン" + (dest + 1) + "はすでに同じ内容です";
+            stockStatus.className = "status";
+            return;
+          }
+          if (!isEmptyPattern(slots[N][dest])) {
+            pendingCopyDest = dest;
+            copyConfirmText.textContent =
+              "パターン" + (dest + 1) + "には既存のパターンがあります。" +
+              "パターン" + (slot + 1) + "で上書きしますか？";
+            copyConfirm.hidden = false;
+            copyConfirmYes.focus();
+            return;
+          }
+          doCopy(dest);
+        }
+        copyDestBtns.forEach(function (b) {
+          b.addEventListener("click", function () {
+            requestCopy(Number(b.dataset.dest));
+          });
+        });
+        copyConfirmYes.addEventListener("click", function () {
+          if (pendingCopyDest !== null) doCopy(pendingCopyDest);
+        });
+        document.getElementById("copyConfirmNo").addEventListener("click", function () {
+          hideCopyConfirm();
+          stockStatus.textContent = "コピーをやめました";
+          stockStatus.className = "status";
+        });
+        document.getElementById("duplicateBtn").addEventListener("click", function () {
+          requestCopy((slot + 1) % SLOT_COUNT);
+        });
+
+        /* ---------- animation ---------- */
+        var playing = false, frameIdx = 0, animTimer = null;
+        var speedMs = Number(speedRange.value);
+        function showFrame() {
+          var list = includedSlots();
+          if (list.length < 2) { stopAnim(); return; }
+          var s = list[frameIdx % list.length];
+          frameIdx++;
+          renderPreview(slots[N][s]);
+          previewCaption.textContent =
+            deviceName() + "・パターン" + (s + 1) + "を再生中";
+          for (var k = 0; k < SLOT_COUNT; k++) {
+            slotEls[k].classList.toggle("playing", k === s);
+          }
+          animTimer = setTimeout(showFrame, speedMs);
+        }
+        function stopAnim() {
+          if (animTimer !== null) { clearTimeout(animTimer); animTimer = null; }
+          if (!playing) return;
+          playing = false;
+          playBtn.textContent = "再生";
+          for (var k = 0; k < SLOT_COUNT; k++) slotEls[k].classList.remove("playing");
+          renderPreviewCurrent();
+          renderSlots();
+        }
+        playBtn.addEventListener("click", function () {
+          if (playing) { stopAnim(); return; }
+          if (includedSlots().length < 2) return;
+          playing = true;
+          frameIdx = 0;
+          playBtn.textContent = "停止";
+          playBtn.disabled = false;
+          showFrame();
+        });
+        speedRange.addEventListener("input", function () {
+          speedMs = Number(speedRange.value);
+          speedVal.textContent = speedMs + "ms/コマ";
+        });
+
+        /* ---------- render all ---------- */
+        function renderAll() {
+          for (var i = 0; i < N * N; i++) renderCell(i);
+          renderThumb(slot);
+          renderPreviewCurrent();
+          updateCode();
+        }
+
+        /* ---------- undo (per size & slot) ---------- */
+        function updateUndoBtn() {
+          undoBtn.disabled = undoStacks[N][slot].length === 0;
+        }
+        function pushUndo() {
+          var stack = undoStacks[N][slot];
+          stack.push(cells.slice());
+          if (stack.length > 60) stack.shift();
+          updateUndoBtn();
+        }
+        undoBtn.addEventListener("click", function () {
+          var stack = undoStacks[N][slot];
+          if (!stack.length) return;
+          commitCells(stack.pop());
+          updateUndoBtn();
+          renderAll();
+        });
+
+        /* ---------- size switch ---------- */
+        var size8Btn = document.getElementById("size8Btn");
+        var size5Btn = document.getElementById("size5Btn");
+        function setSize(n) {
+          if (n === N) return;
+          stopAnim();
+          N = n;
+          slot = slotBySize[N];
+          cells = slots[N][slot];
+          size8Btn.setAttribute("aria-pressed", N === 8 ? "true" : "false");
+          size5Btn.setAttribute("aria-pressed", N === 5 ? "true" : "false");
+          document.getElementById("opt2d").textContent = N + "×" + N + "（2次元）";
+          document.getElementById("opt1d").textContent = (N * N) + "個（1次元）";
+          hideCopyConfirm();
+          stockStatus.textContent = "";
+          buildBoard();
+          buildPreview();
+          buildSlots();
+          updateUndoBtn();
+          renderAll();
+          renderSlots();
+        }
+        size8Btn.addEventListener("click", function () { setSize(8); });
+        size5Btn.addEventListener("click", function () { setSize(5); });
+
+        /* ---------- painting ---------- */
+        var drawing = false, drawValue = null, strokeChanged = false;
+
+        function applyAt(i) {
+          if (cells[i] !== drawValue) {
+            cells[i] = drawValue;
+            strokeChanged = true;
+            renderCell(i);
+            thumbDots[slot][i].style.background = drawValue || "";
+            if (!playing) previewDots[i].style.background = drawValue || "";
+            updateCode();
+          }
+        }
+        function beginStroke(i, erase) {
+          pushUndo();
+          strokeChanged = false;
+          if (erase || tool === "erase" || cells[i] === tool) {
+            drawValue = null; // toggle off / eraser
+          } else {
+            drawValue = tool;
+          }
+          drawing = true;
+          applyAt(i);
+        }
+        function endStroke() {
+          if (!drawing) return;
+          drawing = false;
+          if (!strokeChanged) {
+            undoStacks[N][slot].pop();
+            updateUndoBtn();
+          }
+        }
+        function cellIndexFromEvent(e) {
+          var t = document.elementFromPoint(e.clientX, e.clientY);
+          var c = t && t.closest ? t.closest(".cell") : null;
+          return c ? Number(c.dataset.index) : -1;
+        }
+
+        board.addEventListener("pointerdown", function (e) {
+          var c = e.target.closest ? e.target.closest(".cell") : null;
+          if (!c) return;
+          e.preventDefault();
+          try { board.setPointerCapture(e.pointerId); } catch (err) {}
+          beginStroke(Number(c.dataset.index), e.button === 2);
+        });
+        board.addEventListener("pointermove", function (e) {
+          if (!drawing) return;
+          var i = cellIndexFromEvent(e);
+          if (i >= 0) applyAt(i);
+        });
+        board.addEventListener("pointerup", endStroke);
+        board.addEventListener("pointercancel", endStroke);
+        board.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+        // keyboard: Enter/Space on a focused cell (click with detail 0)
+        board.addEventListener("click", function (e) {
+          if (e.detail !== 0) return;
+          var c = e.target.closest ? e.target.closest(".cell") : null;
+          if (!c) return;
+          beginStroke(Number(c.dataset.index), false);
+          endStroke();
+        });
+        board.addEventListener("keydown", function (e) {
+          var c = e.target.closest ? e.target.closest(".cell") : null;
+          if (!c) return;
+          var i = Number(c.dataset.index), j = -1;
+          if (e.key === "ArrowLeft" && i % N > 0) j = i - 1;
+          else if (e.key === "ArrowRight" && i % N < N - 1) j = i + 1;
+          else if (e.key === "ArrowUp" && i >= N) j = i - N;
+          else if (e.key === "ArrowDown" && i < N * N - N) j = i + N;
+          if (j >= 0) { e.preventDefault(); cellEls[j].focus(); }
+        });
+
+        /* ---------- palette ---------- */
+        var swatches = [];
+        function makeSwatch(value, label, className) {
+          var s = document.createElement("button");
+          s.type = "button";
+          s.className = "swatch" + (className ? " " + className : "");
+          s.dataset.value = value;
+          s.title = label;
+          s.setAttribute("aria-label", label);
+          if (value !== "erase") s.style.background = value;
+          s.addEventListener("click", function () { selectTool(value); });
+          paletteEl.appendChild(s);
+          swatches.push(s);
+          return s;
+        }
+        makeSwatch("erase", "消しゴム（消灯）", "erase");
+        PALETTE.forEach(function (hex) { makeSwatch(hex, hex); });
+
+        function selectTool(value) {
+          tool = value;
+          swatches.forEach(function (s) {
+            s.classList.toggle("selected", s.dataset.value === value);
+          });
+          if (value === "erase") {
+            currentDot.style.background = "";
+            currentHex.textContent = "消しゴム";
+          } else {
+            currentDot.style.background = value;
+            currentHex.textContent = value;
+          }
+        }
+        customColor.addEventListener("input", function () {
+          selectTool(normHex(customColor.value));
+        });
+
+        /* ---------- tools ---------- */
+        document.getElementById("clearBtn").addEventListener("click", function () {
+          if (cells.every(function (v) { return v === null; })) return;
+          pushUndo();
+          commitCells(emptyCells(N));
+          renderAll();
+        });
+        document.getElementById("flipBtn").addEventListener("click", function () {
+          pushUndo();
+          var next = new Array(N * N);
+          for (var r = 0; r < N; r++)
+            for (var c = 0; c < N; c++) next[r * N + (N - 1 - c)] = cells[r * N + c];
+          commitCells(next);
+          renderAll();
+        });
+        document.getElementById("rotateBtn").addEventListener("click", function () {
+          pushUndo();
+          var next = new Array(N * N);
+          for (var r = 0; r < N; r++)
+            for (var c = 0; c < N; c++) next[c * N + (N - 1 - r)] = cells[r * N + c];
+          commitCells(next);
+          renderAll();
+        });
+
+        function loadPattern(rows, colors) {
+          pushUndo();
+          commitCells(patternCells(N, rows, colors));
+          renderAll();
+        }
+        document.getElementById("sampleFaceBtn").addEventListener("click", function () {
+          loadPattern(N === 8 ? FACE8 : FACE5, { X: "#FFCC00" });
+        });
+        document.getElementById("sampleHeartBtn").addEventListener("click", function () {
+          loadPattern(N === 8 ? HEART8 : HEART5, { X: "#FF2D55", W: "#FF8FA8" });
+        });
+
+        /* ---------- C array ---------- */
+        function safeName() {
+          var v = arrayName.value.trim();
+          return /^[A-Za-z_][A-Za-z0-9_]*$/.test(v) ? v : "icon";
+        }
+        function token(v) {
+          return v ? "0x" + v.slice(1) : "-1";
+        }
+        function updateCode() {
+          var name = safeName();
+          var lines = [];
+          if (arrayFormat.value === "2d") {
+            lines.push("const int32_t " + name + "[" + N + "][" + N + "] = {");
+            for (var r = 0; r < N; r++) {
+              var row = [];
+              for (var c = 0; c < N; c++) row.push(token(cells[r * N + c]).padEnd(8));
+              lines.push("  { " + row.join(", ") + " }" + (r < N - 1 ? "," : ""));
+            }
+            lines.push("};");
+          } else {
+            lines.push("const int32_t " + name + "[" + (N * N) + "] = {");
+            for (var r2 = 0; r2 < N; r2++) {
+              var row2 = [];
+              for (var c2 = 0; c2 < N; c2++) row2.push(token(cells[r2 * N + c2]).padEnd(8));
+              lines.push("  " + row2.join(", ") + (r2 < N - 1 ? "," : ""));
+            }
+            lines.push("};");
+          }
+          codeOut.value = lines.join("\n");
+        }
+        arrayName.addEventListener("input", updateCode);
+        arrayFormat.addEventListener("change", updateCode);
+
+        function setStatus(msg, kind) {
+          codeStatus.textContent = msg;
+          codeStatus.className = "status" + (kind ? " " + kind : "");
+        }
+        document.getElementById("copyBtn").addEventListener("click", function () {
+          var text = codeOut.value;
+          function done() { setStatus("コピーしました", "ok"); }
+          function fallback() {
+            codeOut.focus();
+            codeOut.select();
+            try {
+              if (document.execCommand("copy")) done();
+              else setStatus("コピーできませんでした。欄を選んで手動でコピーしてください", "err");
+            } catch (err) {
+              setStatus("コピーできませんでした。欄を選んで手動でコピーしてください", "err");
+            }
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, fallback);
+          } else {
+            fallback();
+          }
+        });
+
+        document.getElementById("importBtn").addEventListener("click", function () {
+          var text = codeOut.value;
+          var eq = text.indexOf("=");
+          if (eq >= 0) text = text.slice(eq + 1);
+          text = text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
+          var matches = text.match(/-1\b|0[xX][0-9a-fA-F]+|\b\d+\b/g) || [];
+          var values = matches.map(function (m) {
+            if (m === "-1") return null;
+            var n = /^0[xX]/.test(m) ? parseInt(m, 16) : parseInt(m, 10);
+            n = n & 0xFFFFFF;
+            return "#" + n.toString(16).toUpperCase().padStart(6, "0");
+          });
+          var need = N * N, other = N === 8 ? 25 : 64;
+          if (values.length === other) {
+            setStatus("これは" + (N === 8 ? "5×5" : "8×8") + "の配列のようです。サイズを切り替えてから読み込んでください", "err");
+            return;
+          }
+          if (values.length < need) {
+            setStatus("読み込めませんでした（値が " + values.length + " 個しかありません。" + need + "個必要です）", "err");
+            return;
+          }
+          pushUndo();
+          commitCells(values.slice(0, need));
+          renderAll();
+          setStatus("読み込みました", "ok");
+        });
+
+        /* ---------- PNG ---------- */
+        document.getElementById("pngBtn").addEventListener("click", function () {
+          var size = 512, pad = 40;
+          var step = (size - pad * 2) / N;
+          var radius = step * 0.40;
+          var bg = document.getElementById("pngBg").value;
+          var canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          var ctx = canvas.getContext("2d");
+
+          if (bg === "black") { ctx.fillStyle = "#17181a"; ctx.fillRect(0, 0, size, size); }
+          else if (bg === "white") { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, size, size); }
+
+          for (var i = 0; i < N * N; i++) {
+            var cx = pad + (i % N) * step + step / 2;
+            var cy = pad + Math.floor(i / N) * step + step / 2;
+            var v = cells[i];
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.fillStyle = v ? v :
+              bg === "black" ? "#26282b" :
+              bg === "white" ? "#e4e4e0" : "rgba(128,128,128,0.16)";
+            ctx.fill();
+          }
+
+          var a = document.createElement("a");
+          a.download = safeName() + ".png";
+          a.href = canvas.toDataURL("image/png");
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        });
+
+        /* ---------- init ---------- */
+        buildBoard();
+        buildPreview();
+        buildSlots();
+        selectTool(tool);
+        updateUndoBtn();
+        renderAll();
+        renderSlots();
+      })();
+    </script>
+  </body>
+</html>
