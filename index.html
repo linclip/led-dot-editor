@@ -438,8 +438,8 @@
             <p class="note">値は <span style="font-family:'IBM Plex Mono',monospace">0xRRGGBB</span>、消灯は <span style="font-family:'IBM Plex Mono',monospace">-1</span> です。上の欄に配列を貼り付けて「配列から読み込む」を押すと読み込めます。配列が複数並んだテキスト（見出しや説明文が混ざっていても可）を貼ると、ストック1から順に一括で読み込み、再生対象も読み込んだパターンにします。「4パターンまとめてコピー」で出力したテキストは、そのまま読み戻せます。</p>
           </section>
 
-          <section class="panel" aria-label="PNG保存">
-            <h2>PNG保存</h2>
+          <section class="panel" aria-label="画像保存">
+            <h2>画像保存</h2>
             <div class="field-row">
               <label class="field">背景
                 <select id="pngBg">
@@ -450,9 +450,11 @@
               </label>
             </div>
             <div class="btn-row" style="margin-top:2px">
-              <button type="button" class="btn primary" id="pngBtn">PNGを保存</button>
-              <span class="status">現在編集中のパターン・512×512 px</span>
+              <button type="button" class="btn primary" id="gifBtn">アニメーションGIFを保存</button>
+              <button type="button" class="btn" id="pngBtn">PNGを保存</button>
+              <span class="status" id="imageStatus" role="status" aria-live="polite">512×512 px</span>
             </div>
+            <p class="note">GIFは「再生」を付けた枠だけを、速度設定どおりの間隔で、512×512 px・ループ再生のアニメーションとして保存します。そのままXに投稿して再生できます。PNGは現在編集中のパターン1枚です。</p>
           </section>
         </div>
       </div>
@@ -579,6 +581,8 @@
         var arrayName = document.getElementById("arrayName");
         var arrayFormat = document.getElementById("arrayFormat");
         var undoBtn = document.getElementById("undoBtn");
+        var gifBtn = document.getElementById("gifBtn");
+        var imageStatus = document.getElementById("imageStatus");
 
         function normHex(v) {
           v = String(v).trim().toUpperCase();
@@ -850,6 +854,10 @@
             renderThumb(s);
           }
           playBtn.disabled = !playing && includedSlots().length < 2;
+          gifBtn.disabled = includedSlots().length < 2;
+          gifBtn.title = gifBtn.disabled
+            ? "「再生」を付けた枠が2つ以上あるとGIFを保存できます"
+            : "「再生」を付けた枠をアニメーションGIFで保存";
           renderCopyButtons();
         }
         function renderCopyButtons() {
@@ -1408,6 +1416,197 @@
           document.body.appendChild(a);
           a.click();
           a.remove();
+        });
+
+        /* ---------- animated GIF ---------- */
+        // Self-contained GIF89a encoder (no library): the frames marked
+        // for playback, at the speed setting, 512x512, looping forever,
+        // so the file can be posted to X as-is. Each frame carries its
+        // own local color table (at most 64 dot colors + background),
+        // which keeps every color exact.
+        function hexToRgb(hex) {
+          return [parseInt(hex.slice(1, 3), 16),
+                  parseInt(hex.slice(3, 5), 16),
+                  parseInt(hex.slice(5, 7), 16)];
+        }
+        function renderGifFrame(data, bgMode, antiAlias) {
+          var size = 512, pad = 40;
+          var step = (size - pad * 2) / N;
+          var radius = step * 0.40;
+          var bgRgb = bgMode === "white" ? [255, 255, 255] : [23, 24, 26];
+          var offRgb = bgMode === "black" ? [38, 40, 43] :
+                       bgMode === "white" ? [228, 228, 224] : [184, 184, 184];
+          var transparent = bgMode === "transparent";
+          var dotRgb = data.map(function (v) { return v ? hexToRgb(v) : offRgb; });
+
+          var palette = [], paletteIndex = new Map(), transparentIndex = -1;
+          function indexOf(rgb) {
+            var key = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+            var idx = paletteIndex.get(key);
+            if (idx === undefined) {
+              idx = palette.length;
+              paletteIndex.set(key, idx);
+              palette.push(rgb);
+            }
+            return idx;
+          }
+          var bgIndex;
+          if (transparent) {
+            transparentIndex = palette.length;
+            palette.push([0, 0, 0]);
+            bgIndex = transparentIndex;
+          } else {
+            bgIndex = indexOf(bgRgb);
+          }
+
+          var indices = new Uint8Array(size * size);
+          for (var y = 0; y < size; y++) {
+            var row = Math.floor((y - pad) / step);
+            var cy = pad + row * step + step / 2;
+            for (var x = 0; x < size; x++) {
+              var col = Math.floor((x - pad) / step);
+              var idx = bgIndex;
+              if (row >= 0 && row < N && col >= 0 && col < N) {
+                var cx = pad + col * step + step / 2;
+                var dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+                var dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < radius + 0.5) {
+                  var dot = dotRgb[row * N + col];
+                  // Edge coverage in quarter steps keeps the blend
+                  // colors few enough for one color table.
+                  var cover = antiAlias
+                    ? Math.round(Math.min(1, Math.max(0, radius + 0.5 - dist)) * 4) / 4
+                    : (dist <= radius ? 1 : 0);
+                  if (cover >= 1) {
+                    idx = indexOf(dot);
+                  } else if (cover > 0) {
+                    if (transparent) {
+                      idx = cover >= 0.5 ? indexOf(dot) : bgIndex;
+                    } else {
+                      idx = indexOf([
+                        Math.round(dot[0] * cover + bgRgb[0] * (1 - cover)),
+                        Math.round(dot[1] * cover + bgRgb[1] * (1 - cover)),
+                        Math.round(dot[2] * cover + bgRgb[2] * (1 - cover))
+                      ]);
+                    }
+                  }
+                }
+              }
+              indices[y * size + x] = idx;
+              if (palette.length > 256) return null; // retry without anti-aliasing
+            }
+          }
+          return { indices: indices, palette: palette, transparentIndex: transparentIndex };
+        }
+        function gifLzw(indices, minCodeSize) {
+          var clearCode = 1 << minCodeSize;
+          var eoiCode = clearCode + 1;
+          var nextCode = eoiCode + 1;
+          var codeSize = minCodeSize + 1;
+          var dict = new Map();
+          var out = [], bitBuffer = 0, bitCount = 0;
+          function emit(code) {
+            bitBuffer |= code << bitCount;
+            bitCount += codeSize;
+            while (bitCount >= 8) {
+              out.push(bitBuffer & 0xff);
+              bitBuffer >>= 8;
+              bitCount -= 8;
+            }
+          }
+          emit(clearCode);
+          var prefix = indices[0];
+          for (var i = 1; i < indices.length; i++) {
+            var k = indices[i];
+            var key = prefix * 256 + k;
+            var existing = dict.get(key);
+            if (existing !== undefined) {
+              prefix = existing;
+            } else {
+              emit(prefix);
+              if (nextCode < 4096) {
+                dict.set(key, nextCode);
+                nextCode++;
+                if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++;
+              } else {
+                emit(clearCode);
+                dict.clear();
+                nextCode = eoiCode + 1;
+                codeSize = minCodeSize + 1;
+              }
+              prefix = k;
+            }
+          }
+          emit(prefix);
+          emit(eoiCode);
+          if (bitCount > 0) out.push(bitBuffer & 0xff);
+          return out;
+        }
+        function encodeGif(frames, delayCs) {
+          var size = 512, bytes = [];
+          function pushStr(s) {
+            for (var i = 0; i < s.length; i++) bytes.push(s.charCodeAt(i));
+          }
+          function push16(v) { bytes.push(v & 0xff, (v >> 8) & 0xff); }
+          pushStr("GIF89a");
+          push16(size); push16(size);
+          bytes.push(0, 0, 0); // no global color table
+          bytes.push(0x21, 0xff, 11); // NETSCAPE2.0: loop forever
+          pushStr("NETSCAPE2.0");
+          bytes.push(3, 1, 0, 0, 0);
+          frames.forEach(function (f) {
+            var paletteSize = 2, paletteBits = 1;
+            while (paletteSize < f.palette.length) { paletteSize <<= 1; paletteBits++; }
+            var minCodeSize = Math.max(2, paletteBits);
+            bytes.push(0x21, 0xf9, 4); // graphic control extension
+            bytes.push((1 << 2) | (f.transparentIndex >= 0 ? 1 : 0));
+            push16(delayCs);
+            bytes.push(f.transparentIndex >= 0 ? f.transparentIndex : 0);
+            bytes.push(0);
+            bytes.push(0x2c); // image descriptor, local color table
+            push16(0); push16(0); push16(size); push16(size);
+            bytes.push(0x80 | (paletteBits - 1));
+            for (var i = 0; i < paletteSize; i++) {
+              var c = f.palette[i] || [0, 0, 0];
+              bytes.push(c[0], c[1], c[2]);
+            }
+            bytes.push(minCodeSize);
+            var data = gifLzw(f.indices, minCodeSize);
+            for (var j = 0; j < data.length; j += 255) {
+              var len = Math.min(255, data.length - j);
+              bytes.push(len);
+              for (var k = 0; k < len; k++) bytes.push(data[j + k]);
+            }
+            bytes.push(0);
+          });
+          bytes.push(0x3b);
+          return new Uint8Array(bytes);
+        }
+        gifBtn.addEventListener("click", function () {
+          var list = includedSlots();
+          if (list.length < 2) {
+            imageStatus.textContent = "「再生」を付けた枠が2つ以上必要です";
+            imageStatus.className = "status err";
+            return;
+          }
+          var bgMode = document.getElementById("pngBg").value;
+          var frames = list.map(function (s) {
+            return renderGifFrame(slots[N][s], bgMode, true) ||
+                   renderGifFrame(slots[N][s], bgMode, false);
+          });
+          var delayCs = Math.max(2, Math.round(speedMs / 10));
+          var blob = new Blob([encodeGif(frames, delayCs)], { type: "image/gif" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.download = safeName() + ".gif";
+          a.href = url;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          imageStatus.textContent = "GIFを保存しました（" + list.length +
+            "コマ・" + speedMs + "ms/コマ・ループ再生）";
+          imageStatus.className = "status ok";
         });
 
         /* ---------- reset to initial state ---------- */

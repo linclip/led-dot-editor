@@ -18,7 +18,7 @@ Try it here: https://linclip.github.io/led-dot-editor/
 - Copy the pattern as a C array (`0xRRGGBB`, `-1` for off), and paste an array back in to load it
 - Paste a text containing several arrays at once to load them into slots 1-4 in one go, and copy all four patterns together as one text that can be loaded back the same way
 - Patterns are saved automatically in the browser (8x8 and 5x5 separately), so they survive reloads and program updates
-- Save as PNG
+- Save as PNG, or save the selected playback frames as a looping animated GIF (512x512, ready to post on X)
 
 ## 日本語
 
@@ -36,4 +36,4 @@ Try it here: https://linclip.github.io/led-dot-editor/
 - C言語の配列としてコピー（`0xRRGGBB`、消灯は `-1`）、配列を貼り付けて読み込みも可能
 - 複数の配列が並んだテキストを貼り付けると、ストック1〜4へ一括で読み込めます。逆に4パターンをまとめてテキスト出力でき、そのまま読み込みで戻せます
 - 編集内容はブラウザに自動保存されます（8x8と5x5は個別）。再読み込みやプログラム更新でも消えません
-- PNG保存
+- PNG保存。再生に選んだフレームだけを、ループするアニメーションGIF（512×512、そのままXに投稿可能）として保存もできます
